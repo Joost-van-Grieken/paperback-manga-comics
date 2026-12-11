@@ -4,10 +4,10 @@ A [Paperback](https://paperback.moe) source repository with four sources:
 
 | Source | Content |
 |---|---|
-| MangaDex | Manga (English chapters) |
+| MangaDex | Manga |
 | MangaKatana | Manga |
 | MangaHere | Manga |
-| ReadComicsOnline | Western comics (behind Cloudflare, see below) |
+| ReadComicsOnline | Western comics |
 
 ## Add the repository
 
@@ -15,4 +15,4 @@ A [Paperback](https://paperback.moe) source repository with four sources:
 
 ### ReadComicsOnline and Cloudflare
 
-ReadComicsOnline shows a Cloudflare check to new visitors. When the source reports a Cloudflare error, go to **Settings** > **Sources** > **ReadComicsOnline** and tap **Cloudflare Bypass**.
+ReadComicsOnline shows a Cloudflare check to new visitors. In the discover tab, go to ReadComicsOnline, tap the cloud icon (top right). Click done once the CLoudeflare check is finished.
