@@ -1,9 +1,10 @@
 # Manga & Comics for Paperback
 
-A [Paperback](https://paperback.moe) source repository with three sources:
+A [Paperback](https://paperback.moe) source repository with four sources:
 
 | Source | Content |
 |---|---|
+| MangaDex | Manga (English chapters) |
 | MangaKatana | Manga |
 | MangaHere | Manga |
 | ReadComicsOnline | Western comics (behind Cloudflare, see below) |
