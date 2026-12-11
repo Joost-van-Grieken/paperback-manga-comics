@@ -10,9 +10,7 @@ A [Paperback](https://paperback.moe) source repository with three sources:
 
 ## Add the repository
 
-On your device, [click here](https://joost-van-grieken.github.io/paperback-manga-comics/1.0) and tap **Add to Paperback**.
-
-If you have these sources installed from another repository, remove them first: they use the same source IDs. Titles already in your library should keep working.
+[click here](https://joost-van-grieken.github.io/paperback-manga-comics/1.0) and tap **Add to Paperback**.
 
 ### ReadComicsOnline and Cloudflare
 
