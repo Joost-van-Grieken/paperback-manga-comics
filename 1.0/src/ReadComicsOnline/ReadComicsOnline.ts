@@ -27,12 +27,11 @@ import {
 } from './ReadComicsOnlineParser'
 
 const RCO_DOMAIN = 'https://readcomicsonline.ru'
-// Cloudflare's clearance cookie only works with the user agent that passed the check, so the bypass and
-// every request send this one. It's iPhone Safari's, like the WebKit WebView the app runs the check in.
-const USER_AGENT = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1'
+// No user agent here: Paperback's Cloudflare bypass screen always identifies as Paperback-iOS, which is also
+// what the app sends when a source sets none, and Cloudflare's cookie only works with the agent that passed the check
 
 export const ReadComicsOnlineInfo: SourceInfo = {
-    version: '1.2.0',
+    version: '1.2.1',
     name: 'ReadComicsOnline',
     icon: 'icon.png',
     author: 'Joost-van-Grieken',
@@ -58,8 +57,7 @@ export class ReadComicsOnline extends Source {
                 request.headers = {
                     ...(request.headers ?? {}),
                     ...{
-                        'referer': RCO_DOMAIN,
-                        'user-agent': USER_AGENT
+                        'referer': RCO_DOMAIN
                     }
 
                 }
@@ -208,10 +206,7 @@ export class ReadComicsOnline extends Source {
     override getCloudflareBypassRequest(): Request {
         return createRequestObject({
             url: RCO_DOMAIN,
-            method: 'GET',
-            headers: {
-                'user-agent': USER_AGENT
-            }
+            method: 'GET'
         })
     }
 }

@@ -67,12 +67,12 @@ const titleOf = (tile) => tile.title?.text ?? ''
     let title
     const sections = {}
     if (source.getCloudflareBypassRequest) await step('cloudflare bypass user agent', async () => {
-        // Cloudflare's cookie only works with the user agent that passed the check: the bypass must send the requests' one
-        const bypass = source.getCloudflareBypassRequest()
-        const sent = await source.requestManager.interceptor.interceptRequest(createRequestObject({ url: bypass.url, method: 'GET' }))
-        const [checked, used] = [bypass.headers?.['user-agent'], sent.headers?.['user-agent']]
-        if (!checked || checked !== used) throw new Error(`the bypass sends ${checked ?? 'no user agent'}, requests send ${used ?? 'no user agent'}`)
-        return checked
+        // Cloudflare's cookie only works with the user agent that passed the check, and the app's bypass screen
+        // always passes it as Paperback-iOS (its own user agent), so requests must keep the app's user agent
+        const sent = await source.requestManager.interceptor.interceptRequest(createRequestObject({ url: source.getCloudflareBypassRequest().url, method: 'GET' }))
+        const used = sent.headers?.['user-agent']
+        if (used && used !== 'Paperback-iOS') throw new Error(`requests send ${used}, but the bypass screen passes the check as Paperback-iOS`)
+        return used ?? 'the app\'s own (Paperback-iOS)'
     })
     if (source.getHomePageSections) await step('home sections', async () => {
         await source.getHomePageSections((section) => { sections[section.id] = section })
