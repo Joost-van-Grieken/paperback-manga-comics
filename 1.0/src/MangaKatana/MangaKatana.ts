@@ -32,7 +32,7 @@ import {
 const MK_DOMAIN = 'https://mangakatana.com'
 
 export const MangaKatanaInfo: SourceInfo = {
-    version: '2.0.6',
+    version: '2.0.7',
     name: 'MangaKatana',
     icon: 'icon.png',
     author: 'Joost-van-Grieken',

@@ -37,7 +37,7 @@ const FF_DOMAIN = 'https://fanfox.net' // MangaHere's sister site: mostly the sa
 const FF_MOBILE = 'https://m.fanfox.net'
 
 export const MangaHereInfo: SourceInfo = {
-    version: '2.3.0',
+    version: '2.3.1',
     name: 'MangaHere',
     icon: 'icon.png',
     author: 'Joost-van-Grieken',

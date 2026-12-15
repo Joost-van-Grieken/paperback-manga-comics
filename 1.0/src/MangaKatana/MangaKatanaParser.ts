@@ -31,13 +31,10 @@ export const parseMangaDetails = ($: CheerioStatic, mangaId: string): Manga => {
     const author = $('.author').text().trim()
     const description = decodeHTMLEntity($('.summary > p').text().trim())
 
-    let hentai = false
-
     const arrayTags: Tag[] = []
     for (const tag of $('.genres > a').toArray()) {
         const label = $(tag).text().trim()
         const id = $(tag).attr('href')?.split('genre/')[1] ?? ''
-        if (['ADULT', 'SMUT', 'MATURE'].includes(label.toUpperCase())) hentai = true
         if (!id || !label) continue
         arrayTags.push({ id: id, label: label })
     }
@@ -65,7 +62,7 @@ export const parseMangaDetails = ($: CheerioStatic, mangaId: string): Manga => {
         author: author,
         tags: tagSections,
         desc: description,
-        hentai
+        hentai: false // Paperback 0.6 splits the library on this flag (logged in: only flagged titles, logged out: none of them), so flag none
     })
 }
 
