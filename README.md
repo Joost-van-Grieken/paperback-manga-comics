@@ -7,7 +7,7 @@ A [Paperback](https://paperback.moe) source repository with five sources:
 | MangaDex | Manga |
 | MangaKatana | Manga |
 | MangaHere | Manga |
-| MangaHub | Manga |
+| MangaReader | Manga |
 | ReadComicsOnline | Western comics |
 
 ## Add the repository

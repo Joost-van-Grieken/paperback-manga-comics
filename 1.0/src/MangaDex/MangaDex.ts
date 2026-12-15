@@ -27,11 +27,14 @@ const SAFE = 'contentRating[]=safe&contentRating[]=suggestive'
 const ALL_RATINGS = `${SAFE}&contentRating[]=erotica&contentRating[]=pornographic` // for titles already in a library
 const LIST = `includes[]=cover_art&availableTranslatedLanguage[]=en&${SAFE}`
 const FEED = `translatedLanguage[]=en&includeExternalUrl=0&includeEmptyPages=0&includeFuturePublishAt=0&includes[]=scanlation_group&order[volume]=desc&order[chapter]=desc&${ALL_RATINGS}`
+// Licensed titles often keep only unavailable (removed) English chapters or links to the official site.
+// Checking every title in a list would cost a request per title, so the title's page explains it instead.
+const NO_CHAPTERS = 'MangaDex has no English chapters of this title to read: it removed them after a publisher licensed the title, or it only links to the official release. Search for the title in another source.\n\n'
 const PAGE_SIZE = 30
 const MAX_WINDOW = 10000 // MangaDex refuses offset + limit above this
 
 export const MangaDexInfo: SourceInfo = {
-    version: '1.0.0',
+    version: '1.0.1',
     name: 'MangaDex',
     icon: 'icon.png',
     author: 'Joost-van-Grieken',
@@ -84,7 +87,10 @@ export class MangaDex extends Source {
     override getMangaShareUrl(mangaId: string): string { return `${MD_DOMAIN}/title/${mangaId}` }
 
     async getMangaDetails(mangaId: string): Promise<Manga> {
-        const { data: manga } = await this.api(`/manga/${mangaId}?includes[]=cover_art&includes[]=author&includes[]=artist`)
+        const [{ data: manga }, readable] = await Promise.all([
+            this.api(`/manga/${mangaId}?includes[]=cover_art&includes[]=author&includes[]=artist`),
+            this.api(`/manga/${mangaId}/feed?${FEED}&limit=1`)
+        ])
         const attributes = manga.attributes
         const names = (type: string): string => manga.relationships
             .filter((relation: any) => relation.type === type && relation.attributes)
@@ -98,7 +104,7 @@ export class MangaDex extends Source {
             status: STATUS[attributes.status] ?? MangaStatus.UNKNOWN,
             author: names('author'),
             artist: names('artist'),
-            desc: localized(attributes.description),
+            desc: (readable.total ? '' : NO_CHAPTERS) + localized(attributes.description),
             tags: [createTagSection({ id: '0', label: 'genres', tags: attributes.tags.map((tag: any) => createTag({ id: tag.id, label: localized(tag.attributes.name) })) })]
         })
     }
@@ -122,8 +128,7 @@ export class MangaDex extends Source {
                 }))
             }
         }
-        // Licensed titles often have no readable English chapters left on MangaDex: the list is then empty
-        return chapters
+        return chapters // empty for licensed titles, see NO_CHAPTERS
     }
 
     async getChapterDetails(mangaId: string, chapterId: string): Promise<ChapterDetails> {

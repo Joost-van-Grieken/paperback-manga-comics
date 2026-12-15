@@ -18,23 +18,25 @@ import {
     Response
 } from 'paperback-extensions-common'
 
-const MH_DOMAIN = 'https://mangahub.io'
-// mangahub.io and its own API sit behind a Cloudflare check. Its sister site MangaReader.site serves
-// the same catalog (MangaHub's source "m01") from an API without one.
-const MH_API = 'https://mangareader.site/graphql'
+const MR_DOMAIN = 'https://mangareader.site'
+// MangaReader's API serves its sister site MangaHub's catalog ("m01") too. That catalog holds MangaReader's
+// own ("mr01") plus manhwa, manhua and newer manga, so the source reads it. Its title pages are on
+// mangahub.io only: mangareader.site answers 404 for its ids.
+const MR_API = `${MR_DOMAIN}/graphql`
+const MANGAHUB = 'https://mangahub.io'
 const USER_AGENT = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1'
 const PAGE_SIZE = 30
 const TILE = 'slug,title,image'
 
-export const MangaHubInfo: SourceInfo = {
+export const MangaReaderInfo: SourceInfo = {
     version: '1.0.0',
-    name: 'MangaHub',
+    name: 'MangaReader',
     icon: 'icon.png',
     author: 'Joost-van-Grieken',
     authorWebsite: 'https://github.com/Joost-van-Grieken',
-    description: 'Extension that pulls manga from MangaHub.',
+    description: 'Extension that pulls manga from MangaReader.',
     contentRating: ContentRating.MATURE,
-    websiteBaseURL: MH_DOMAIN,
+    websiteBaseURL: MR_DOMAIN,
     sourceTags: [
         {
             text: 'Notifications',
@@ -60,21 +62,21 @@ const paged = (items: any[], offset: number): PagedResults => createPagedResults
     metadata: items.length < PAGE_SIZE ? undefined : { offset: offset + PAGE_SIZE }
 })
 
-export class MangaHub extends Source {
+export class MangaReader extends Source {
 
     requestManager = createRequestManager({
         requestsPerSecond: 1, // the API's Cloudflare rate limit blocks bursts of about 20 requests
         requestTimeout: 20000,
         interceptor: {
             interceptRequest: async (request: Request): Promise<Request> => {
-                request.headers = { ...(request.headers ?? {}), 'user-agent': USER_AGENT, 'referer': 'https://mangareader.site/' }
+                request.headers = { ...(request.headers ?? {}), 'user-agent': USER_AGENT, 'referer': `${MR_DOMAIN}/` }
                 return request
             },
             interceptResponse: async (response: Response): Promise<Response> => response
         }
     })
 
-    override getMangaShareUrl(mangaId: string): string { return `${MH_DOMAIN}/manga/${mangaId}` }
+    override getMangaShareUrl(mangaId: string): string { return `${MANGAHUB}/manga/${mangaId}` }
 
     async getMangaDetails(mangaId: string): Promise<Manga> {
         const { manga } = await this.api('query($slug:String){manga(x:m01,slug:$slug){title,status,image,author,artist,genres,description,alternativeTitle}}', { slug: mangaId })
@@ -132,7 +134,7 @@ export class MangaHub extends Source {
         // The site's own "Popular Updates" list: 20 titles, no paging
         const { latestPopular } = await this.api(`{latestPopular(x:m01){${TILE}}}`)
         sectionCallback(createHomeSection({ id: 'popular_updates', title: 'Popular Updates', items: latestPopular.map(tileOf) }))
-        // A "New" section is left out: MangaHub adds covers to new titles later
+        // A "New" section is left out: the site adds covers to new titles later
         for (const section of [
             createHomeSection({ id: 'popular', title: 'Popular', view_more: true }),
             createHomeSection({ id: 'latest', title: 'Latest Updates', view_more: true })
@@ -176,12 +178,12 @@ export class MangaHub extends Source {
     // Returns the response's data; throws when it holds nothing (a batch can come back partly empty)
     private async api(query: string, variables: Record<string, unknown> = {}): Promise<any> {
         const response = await this.requestManager.schedule(createRequestObject({
-            url: MH_API,
+            url: MR_API,
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             data: JSON.stringify({ query, variables })
         }), 1)
-        if (response.status === 429) throw new Error('MangaHub: too many requests, try again in a minute')
+        if (response.status === 429) throw new Error('MangaReader: too many requests, try again in a minute')
         let json: any
         try {
             json = typeof response.data === 'string' ? JSON.parse(response.data) : response.data
@@ -189,7 +191,7 @@ export class MangaHub extends Source {
             json = undefined
         }
         const data = json?.data ?? {}
-        if (!Object.values(data).some(Boolean)) throw new Error(`MangaHub: ${json?.errors?.[0]?.message ?? `HTTP ${response.status}`}`)
+        if (!Object.values(data).some(Boolean)) throw new Error(`MangaReader: ${json?.errors?.[0]?.message ?? `HTTP ${response.status}`}`)
         return data
     }
 }
