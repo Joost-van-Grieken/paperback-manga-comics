@@ -106,10 +106,8 @@ export const parseChapters = ($: CheerioStatic, mangaId: string): Chapter[] => {
 export const parseMobilePages = ($: CheerioStatic): string[] =>
     $('#viewer img[data-original]').toArray().map(img => `https:${($(img).attr('data-original') ?? '').replace(/\?.*$/, '')}`)
 
-// The desktop reader, for the titles the mobile reader hides
+// The desktop reader (MangaHere's or fanfox's), for the titles the mobile reader hides
 export const parseChapterDetails = async ($: CheerioStatic, mangaId: string, chapterId: string, url: string, source: any): Promise<ChapterDetails> => {
-    const blocked = $('.detail-block-content').text().trim() // titles removed for copyright or blocked as adult
-    if (blocked) throw new Error(`MangaHere: ${blocked}`)
     const html = $.html()
     const pageCount = Number(html.match(/var imagecount\s*=\s*(\d+)/)?.[1]) - 1 // the last page is an ad for the site's app
     if (!(pageCount > 0)) throw new Error('MangaHere: no page count on the reader page')

@@ -139,7 +139,7 @@ const titleOf = (tile) => tile.title?.text ?? ''
     })
 
     // Images: "plain" is what a loader sends without the source's headers, "intercepted" adds them
-    const { headers = {} } = await source.requestManager.interceptor.interceptRequest({ url: '', method: 'GET', headers: {} })
+    const headersFor = async (url) => (await source.requestManager.interceptor.interceptRequest({ url, method: 'GET', headers: {} })).headers ?? {}
     const fetchImage = async (url, extra) => {
         const response = await axios.get(url, { headers: { 'user-agent': ua, ...extra }, responseType: 'arraybuffer', timeout: 20000 }).catch((error) => ({ status: error.message, headers: {} }))
         return { ok: response.status === 200 && !String(response.headers['content-type']).startsWith('text/'), text: `${response.status} ${response.headers['content-type'] ?? ''}` }
@@ -147,7 +147,7 @@ const titleOf = (tile) => tile.title?.text ?? ''
     for (const [where, url] of images) {
         let problem = !url ? 'empty url' : !/^https:\/\//.test(url) ? 'not https (the Paperback 0.8 app blocks plain http)' : ''
         const plain = url ? await fetchImage(url, {}) : { text: '-' }
-        const intercepted = url ? await fetchImage(url, headers) : { text: '-' }
+        const intercepted = url ? await fetchImage(url, await headersFor(url)) : { text: '-' }
         if (!problem && !intercepted.ok) problem = 'does not load'
         if (problem) failures++
         console.log(`${problem ? 'FAIL' : 'PASS'} image ${where}: plain=[${plain.text}] intercepted=[${intercepted.text}] ${url ?? ''}${problem ? ` <- ${problem}` : ''}`)

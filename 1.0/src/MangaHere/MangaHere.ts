@@ -33,9 +33,11 @@ import { URLBuilder } from './MangaHereHelper'
 
 const MH_DOMAIN = 'https://www.mangahere.cc'
 const MH_MOBILE = 'https://m.mangahere.cc'
+const FF_DOMAIN = 'https://fanfox.net' // MangaHere's sister site: mostly the same titles and ids
+const FF_MOBILE = 'https://m.fanfox.net'
 
 export const MangaHereInfo: SourceInfo = {
-    version: '2.2.0',
+    version: '2.3.0',
     name: 'MangaHere',
     icon: 'icon.png',
     author: 'Joost-van-Grieken',
@@ -58,16 +60,10 @@ export class MangaHere extends Source {
         requestTimeout: 20000,
         interceptor: {
             interceptRequest: async (request: Request): Promise<Request> => {
-
-                request.headers = {
-                    ...(request.headers ?? {}),
-                    ...({
-                        'referer': MH_DOMAIN,
-                    })
-                },
-                request.cookies = [
-                    createCookie({ name: 'isAdult', value: '1', domain: 'www.mangahere.cc' })
-                ]
+                // fanfox.net and its image host (zjcdn.mangafox.me) want a fanfox referer; isAdult=1 skips fanfox's age gate
+                const host = request.url.match(/^https?:\/\/([^/]+)/)?.[1] ?? ''
+                request.headers = { ...(request.headers ?? {}), 'referer': /fanfox|mangafox/.test(host) ? `${FF_DOMAIN}/` : MH_DOMAIN }
+                request.cookies = [createCookie({ name: 'isAdult', value: '1', domain: host })]
                 return request
             },
             interceptResponse: async (response: Response): Promise<Response> => {
@@ -103,22 +99,22 @@ export class MangaHere extends Source {
     }
 
     async getChapterDetails(mangaId: string, chapterId: string): Promise<ChapterDetails> {
-        // The mobile reader lists every page in one response, but hides licensed and adult titles
-        const mobile = await this.requestManager.schedule(createRequestObject({
-            url: `${MH_MOBILE}/roll_manga/${mangaId}/${chapterId}/1.html`,
-            method: 'GET'
-        }), 1)
-        const pages = parseMobilePages(this.cheerio.load(mobile.data))
-        if (pages.length) return createChapterDetails({ id: chapterId, mangaId, pages, longStrip: false })
+        // MangaHere's readers, then fanfox's, which serve the explicit titles MangaHere blocks on both.
+        // A mobile reader lists every page in one response but hides licensed and explicit titles; the desktop reader serves licensed ones.
+        let blocked = ''
+        for (const [mobile, desktop] of [[MH_MOBILE, MH_DOMAIN], [FF_MOBILE, FF_DOMAIN]]) {
+            const roll = await this.requestManager.schedule(createRequestObject({ url: `${mobile}/roll_manga/${mangaId}/${chapterId}/1.html`, method: 'GET' }), 1)
+            const pages = parseMobilePages(this.cheerio.load(roll.data))
+            if (pages.length) return createChapterDetails({ id: chapterId, mangaId, pages, longStrip: false })
 
-        const request = createRequestObject({
-            url: `${MH_DOMAIN}/manga/${mangaId}/${chapterId}/1.html`,
-            method: 'GET'
-        })
-
-        const response = await this.requestManager.schedule(request, 1)
-        const $ = this.cheerio.load(response.data)
-        return parseChapterDetails($, mangaId, chapterId, request.url, this)
+            const url = `${desktop}/manga/${mangaId}/${chapterId}/1.html`
+            const $ = this.cheerio.load((await this.requestManager.schedule(createRequestObject({ url, method: 'GET' }), 1)).data)
+            // A blocked page still has the page count, but its pages are placeholders
+            const block = $('.detail-block-content').text().trim()
+            if (!block && $.html().includes('var imagecount')) return parseChapterDetails($, mangaId, chapterId, url, this)
+            blocked = block || blocked // keeps MangaHere's reason when fanfox lacks the chapter (some sit under another volume or title id there)
+        }
+        throw new Error(`MangaHere: ${blocked || 'no pages for this chapter on MangaHere or fanfox'}`)
     }
 
     override async filterUpdatedManga(mangaUpdatesFoundCallback: (updates: MangaUpdates) => void, time: Date, ids: string[]): Promise<void> {
