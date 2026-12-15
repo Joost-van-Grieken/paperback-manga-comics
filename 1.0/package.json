@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "repositoryName": "Manga & Comics (1.0)",
-  "description": "MangaKatana, MangaHere and ReadComicsOnline",
+  "description": "MangaDex, MangaKatana, MangaHere, MangaHub and ReadComicsOnline",
   "license": "MIT",
   "scripts": {
     "bundle": "paperback bundle"

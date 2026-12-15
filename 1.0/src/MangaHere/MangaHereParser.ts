@@ -102,45 +102,33 @@ export const parseChapters = ($: CheerioStatic, mangaId: string): Chapter[] => {
     return chapters
 }
 
+// The mobile reader's pages. Their URLs carry a token that expires after a day; the CDN only checks the referer, so drop it.
+export const parseMobilePages = ($: CheerioStatic): string[] =>
+    $('#viewer img[data-original]').toArray().map(img => `https:${($(img).attr('data-original') ?? '').replace(/\?.*$/, '')}`)
+
+// The desktop reader, for the titles the mobile reader hides
 export const parseChapterDetails = async ($: CheerioStatic, mangaId: string, chapterId: string, url: string, source: any): Promise<ChapterDetails> => {
-    const pages: string[] = []
+    const blocked = $('.detail-block-content').text().trim() // titles removed for copyright or blocked as adult
+    if (blocked) throw new Error(`MangaHere: ${blocked}`)
+    const html = $.html()
+    const pageCount = Number(html.match(/var imagecount\s*=\s*(\d+)/)?.[1]) - 1 // the last page is an ad for the site's app
+    if (!(pageCount > 0)) throw new Error('MangaHere: no page count on the reader page')
+    const script: string = eval(($('script:contains(function(p,a,c,k,e,d))').html() ?? '').replace('eval', '')).toString()
+    let pages: string[]
 
-    const bar = $('script[src*=chapter_bar]').length
-
-    if (bar) { // If webtoon
-        const script: any = $('script:contains(function(p,a,c,k,e,d))').html()?.replace('eval', '')
-        const deobfuscatedScript = eval(script).toString()
-        const urls = deobfuscatedScript.substring(deobfuscatedScript.indexOf('newImgs=[\'') + 9, deobfuscatedScript.indexOf('\'];')).split('\',\'')
-
-        for (const url of urls) {
-            pages.push('https:' + url.replace('\'', ''))
-        }
-    } else {
-        const script: any = $('script:contains(function(p,a,c,k,e,d))').html()?.replace('eval', '')
-        const deobfuscatedScript = eval(script).toString()
-
-        const secretKeyStart = deobfuscatedScript.indexOf('\'')
-        const secretKeyEnd = deobfuscatedScript.indexOf(';')
-
-        const secretKeyResultScript = deobfuscatedScript.substring(secretKeyStart, secretKeyEnd).trim()
-        const secretKey = eval(secretKeyResultScript).toString()
-
-        const chapterIdStartLoc = $.html().indexOf('chapterid')
-        const numericChapterId = $.html().substring(chapterIdStartLoc + 11, $.html().indexOf(';', chapterIdStartLoc)).trim()
-
-        const pagesLinksElements = $('a', $('.pager-list-left > span').first())
-        const pagesNumber = Number($(pagesLinksElements[pagesLinksElements.length - 2])?.attr('data-page'))
-
+    if ($('script[src*=chapter_bar]').length) { // webtoon: the script holds every page
+        pages = script.substring(script.indexOf('newImgs=[\'') + 9, script.indexOf('\'];')).split('\',\'').map(page => 'https:' + page.replace('\'', ''))
+    } else { // one page at a time, from chapterfun.ashx
+        const secretKey = eval(script.substring(script.indexOf('\''), script.indexOf(';')).trim()).toString()
+        const numericChapterId = html.substring(html.indexOf('chapterid') + 11, html.indexOf(';', html.indexOf('chapterid'))).trim()
         const pageBase = url.substring(0, url.lastIndexOf('/'))
 
-        // One request per page, all started at once (the request manager rate-limits them).
-        // Fetching them one after another, 3 times each, took ~30s for 23 pages and made
-        // Paperback give up with AsyncOperationTimedOutError.
-        const fetchPage = async (page: number): Promise<string> => {
+        // Returns the page asked for and the next one, as the site's own dm5imagefun() builds them
+        const fetchPages = async (page: number): Promise<string[]> => {
             let key = secretKey
-            let responseString = ''
-            for (let attempt = 1; attempt <= 3; attempt++) {
-                const request = createRequestObject({
+            let body = ''
+            for (let attempt = 1; attempt <= 3 && !body; attempt++) {
+                const response = await source.requestManager.schedule(createRequestObject({
                     url: `${pageBase}/chapterfun.ashx?cid=${numericChapterId}&page=${page}&key=${key}`,
                     method: 'GET',
                     headers: {
@@ -150,33 +138,30 @@ export const parseChapterDetails = async ($: CheerioStatic, mangaId: string, cha
                         'Connection': 'keep-alive',
                         'X-Requested-With': 'XMLHttpRequest'
                     }
-                })
-
-                const response = await source.requestManager.schedule(request, 1)
-                responseString = response.data
-                if (responseString) break
+                }), 1)
+                body = response.data
                 key = '' // the site answers an empty body when it wants the key dropped
             }
-            const deobfuscatedScript = eval(responseString.replace('eval', '')).toString()
-            const baseLinkStartPos = deobfuscatedScript.indexOf('pix=') + 5
-            const baseLink = deobfuscatedScript.substring(baseLinkStartPos, deobfuscatedScript.indexOf(';', baseLinkStartPos) - 1)
-
-            const imageLinkStartPos = deobfuscatedScript.indexOf('pvalue=') + 9
-            const imageLinkEndPos = deobfuscatedScript.indexOf('"', imageLinkStartPos)
-            const imageLink = deobfuscatedScript.substring(imageLinkStartPos, imageLinkEndPos)
-            return `https:${baseLink}${imageLink}`
+            const files: string[] = new Function(`${eval(body.replace('eval', ''))};return d`)()
+            return files.map(file => `https:${file}`)
         }
 
-        pages.push(...await Promise.all(Array.from({ length: pagesNumber }, (_, i) => fetchPage(i + 1))))
+        // Every call returns 2 pages, so ask for every other page (half the requests), then for any page a call left out
+        const found: (string | undefined)[] = []
+        await Promise.all(Array.from({ length: Math.ceil(pageCount / 2) }, async (_, i) => {
+            [found[2 * i], found[2 * i + 1]] = await fetchPages(2 * i + 1)
+        }))
+        for (let i = 0; i < pageCount; i++) found[i] ??= (await fetchPages(i + 1))[0]
+        pages = found as string[]
     }
     // Big Thanks to Tachi!
-    const chapterDetails = createChapterDetails({
+
+    return createChapterDetails({
         id: chapterId,
         mangaId: mangaId,
-        pages: pages,
+        pages: pages.slice(0, pageCount),
         longStrip: false
     })
-    return chapterDetails
 }
 
 export interface UpdatedManga {

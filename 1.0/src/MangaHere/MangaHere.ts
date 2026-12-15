@@ -20,6 +20,7 @@ import {
     isLastPage,
     parseTags,
     parseChapterDetails,
+    parseMobilePages,
     parseChapters,
     parseHomeSections,
     parseMangaDetails,
@@ -31,9 +32,10 @@ import {
 import { URLBuilder } from './MangaHereHelper'
 
 const MH_DOMAIN = 'https://www.mangahere.cc'
+const MH_MOBILE = 'https://m.mangahere.cc'
 
 export const MangaHereInfo: SourceInfo = {
-    version: '2.1.1',
+    version: '2.2.0',
     name: 'MangaHere',
     icon: 'icon.png',
     author: 'Joost-van-Grieken',
@@ -52,7 +54,7 @@ export const MangaHereInfo: SourceInfo = {
 export class MangaHere extends Source {
 
     requestManager = createRequestManager({
-        requestsPerSecond: 5,
+        requestsPerSecond: 10,
         requestTimeout: 20000,
         interceptor: {
             interceptRequest: async (request: Request): Promise<Request> => {
@@ -101,6 +103,14 @@ export class MangaHere extends Source {
     }
 
     async getChapterDetails(mangaId: string, chapterId: string): Promise<ChapterDetails> {
+        // The mobile reader lists every page in one response, but hides licensed and adult titles
+        const mobile = await this.requestManager.schedule(createRequestObject({
+            url: `${MH_MOBILE}/roll_manga/${mangaId}/${chapterId}/1.html`,
+            method: 'GET'
+        }), 1)
+        const pages = parseMobilePages(this.cheerio.load(mobile.data))
+        if (pages.length) return createChapterDetails({ id: chapterId, mangaId, pages, longStrip: false })
+
         const request = createRequestObject({
             url: `${MH_DOMAIN}/manga/${mangaId}/${chapterId}/1.html`,
             method: 'GET'

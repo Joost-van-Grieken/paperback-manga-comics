@@ -21,7 +21,8 @@ axios.defaults.validateStatus = () => true // like the app, hand non-2xx respons
 const ua = process.env.UA || 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148'
 axios.interceptors.request.use((config) => {
     if (process.env.COOKIE) config.headers.cookie = process.env.COOKIE
-    if (!config.headers['user-agent'] || config.headers['user-agent'] === 'Paperback-iOS') config.headers['user-agent'] = ua
+    // UA set: it's the browser the Cloudflare cookie belongs to, so it replaces the source's own user agent
+    if (process.env.UA || !config.headers['user-agent'] || config.headers['user-agent'] === 'Paperback-iOS') config.headers['user-agent'] = ua
     return config
 })
 const insecure = new Set()
@@ -33,6 +34,15 @@ axios.interceptors.response.use((response) => {
 
 const source = new (require(path.join(dir, 'tmp', name, `${name}.js`))[name])(cheerio)
 source.requestManager.getDefaultUserAgent = async () => ua
+// The mock runtime ignores requestsPerSecond and the app doesn't: space the requests out, so the timings match the app
+const { schedule, requestsPerSecond } = source.requestManager
+let nextSlot = 0
+if (requestsPerSecond) source.requestManager.schedule = async (...args) => {
+    const wait = Math.max(0, nextSlot - Date.now())
+    nextSlot = Date.now() + wait + 1000 / requestsPerSecond
+    await new Promise((resolve) => setTimeout(resolve, wait))
+    return schedule(...args)
+}
 
 const images = []
 let failures = 0
@@ -47,6 +57,8 @@ const step = async (label, run) => {
     }
 }
 const idOf = (tile) => tile.id
+// Sample titles that have a cover (new titles can lack one); a list without any cover still fails the image check
+const withCovers = (tiles = []) => (tiles.some((tile) => tile.image) ? tiles.filter((tile) => tile.image) : tiles)
 const titleOf = (tile) => tile.title?.text ?? ''
 
 ;(async () => {
@@ -54,10 +66,18 @@ const titleOf = (tile) => tile.title?.text ?? ''
     let chapterId
     let title
     const sections = {}
+    if (source.getCloudflareBypassRequest) await step('cloudflare bypass user agent', async () => {
+        // Cloudflare's cookie only works with the user agent that passed the check: the bypass must send the requests' one
+        const bypass = source.getCloudflareBypassRequest()
+        const sent = await source.requestManager.interceptor.interceptRequest(createRequestObject({ url: bypass.url, method: 'GET' }))
+        const [checked, used] = [bypass.headers?.['user-agent'], sent.headers?.['user-agent']]
+        if (!checked || checked !== used) throw new Error(`the bypass sends ${checked ?? 'no user agent'}, requests send ${used ?? 'no user agent'}`)
+        return checked
+    })
     if (source.getHomePageSections) await step('home sections', async () => {
         await source.getHomePageSections((section) => { sections[section.id] = section })
         const all = Object.values(sections)
-        for (const section of all) for (const tile of (section.items ?? []).slice(0, 2)) images.push([`home ${section.id}`, tile.image])
+        for (const section of all) for (const tile of withCovers(section.items).slice(0, 2)) images.push([`home ${section.id}`, tile.image])
         const first = all.find((section) => section.items?.length)?.items[0]
         mangaId = mangaId ?? (first && idOf(first))
         title = first && titleOf(first)
@@ -69,7 +89,7 @@ const titleOf = (tile) => tile.title?.text ?? ''
         await step(`view more ${section.id}`, async () => {
             const first = await source.getViewMoreItems(section.id, undefined)
             const second = first.metadata ? await source.getViewMoreItems(section.id, first.metadata) : { results: [] }
-            images.push([`more ${section.id}`, first.results[0]?.image])
+            images.push([`more ${section.id}`, withCovers(first.results)[0]?.image])
             if (!first.results.length) throw new Error('no results')
             return `${first.results.length} + ${second.results.length} results, next=${JSON.stringify(first.metadata)}`
         })
@@ -98,7 +118,7 @@ const titleOf = (tile) => tile.title?.text ?? ''
     await step('search', async () => {
         const query = title.split(/[\s:(]+/).slice(0, 2).join(' ')
         const results = await source.getSearchResults({ title: query, includedTags: [], excludedTags: [], parameters: {} }, undefined)
-        for (const tile of results.results.slice(0, 2)) images.push(['search', tile.image])
+        for (const tile of withCovers(results.results).slice(0, 2)) images.push(['search', tile.image])
         if (!results.results.length) throw new Error(`no results for "${query}"`)
         return `"${query}" -> ${results.results.length} results`
     })
