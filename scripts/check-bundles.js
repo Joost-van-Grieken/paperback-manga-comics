@@ -1,7 +1,7 @@
 // Loads every built source.js the way Paperback does: a bare JavaScript context with
 // ECMAScript built-ins only (no atob, Buffer, fetch or DOM), then checks the source class
 // and its Info export exist. A bundle that throws here doesn't load in the app.
-// Usage: node scripts/check-bundles.js <bundle dir>...   (e.g. 1.0/bundles/1.0)
+// Usage: node scripts/check-bundles.js <bundle dir>...   (e.g. 0.6/bundles/0.6 0.8/bundles/0.8)
 const fs = require('fs')
 const path = require('path')
 const vm = require('vm')

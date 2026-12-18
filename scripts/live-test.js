@@ -1,21 +1,21 @@
 // Live test of one source against its website, using the toolchain's mock Paperback runtime.
-//   node scripts/live-test.js <Source> [mangaId]
+//   node scripts/live-test.js <0.6|0.8> <Source> [mangaId]
 // Runs home sections, "view more", details, chapters, pages and search, then requests a few
 // cover/page images with and without the source's interceptor headers. Any request that ends on
 // plain http (e.g. a redirect from https) fails too: the Paperback 0.8 app blocks it (App Transport Security).
 // Cloudflare-protected site? Pass the cookie and user agent of a browser that passed the check:
-//   COOKIE='cf_clearance=...' UA='Mozilla/5.0 ...' node scripts/live-test.js ReadComicsOnline
+//   COOKIE='cf_clearance=...' UA='Mozilla/5.0 ...' node scripts/live-test.js 0.6 ReadComicsOnline
 const path = require('path')
 const { spawnSync } = require('child_process')
 
-const [name, forcedId] = process.argv.slice(2)
-if (!name) throw new Error('usage: node scripts/live-test.js <Source> [mangaId]')
-const dir = path.join(__dirname, '..', '1.0')
+const [version, name, forcedId] = process.argv.slice(2)
+if (!['0.6', '0.8'].includes(version) || !name) throw new Error('usage: node scripts/live-test.js <0.6|0.8> <Source> [mangaId]')
+const dir = path.join(__dirname, '..', version)
 spawnSync('npx', ['tsc', '--outDir', 'tmp'], { cwd: dir }) // type errors inside node_modules are fine, JS is still emitted
 
 const load = (m) => require(require.resolve(m, { paths: [dir] }))
 const cheerio = load('cheerio')
-load('paperback-extensions-common') // defines the create* globals
+load(version === '0.6' ? 'paperback-extensions-common' : '@paperback/runtime-polyfills') // defines the App/create* globals
 const axios = load('axios')
 axios.defaults.validateStatus = () => true // like the app, hand non-2xx responses to the source
 const ua = process.env.UA || 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148'
@@ -35,7 +35,8 @@ axios.interceptors.response.use((response) => {
 const source = new (require(path.join(dir, 'tmp', name, `${name}.js`))[name])(cheerio)
 source.requestManager.getDefaultUserAgent = async () => ua
 // The mock runtime ignores requestsPerSecond and the app doesn't: space the requests out, so the timings match the app
-const { schedule, requestsPerSecond } = source.requestManager
+const { requestsPerSecond } = source.requestManager
+const schedule = source.requestManager.schedule.bind(source.requestManager) // 0.8's manager reads this.interceptor
 let nextSlot = 0
 if (requestsPerSecond) source.requestManager.schedule = async (...args) => {
     const wait = Math.max(0, nextSlot - Date.now())
@@ -56,23 +57,31 @@ const step = async (label, run) => {
         console.log(`FAIL ${label}: ${String(error?.message ?? error).split('\n')[0]}`)
     }
 }
-const idOf = (tile) => tile.id
+const idOf = (tile) => tile.mangaId ?? tile.id
 // Sample titles that have a cover (new titles can lack one); a list without any cover still fails the image check
 const withCovers = (tiles = []) => (tiles.some((tile) => tile.image) ? tiles.filter((tile) => tile.image) : tiles)
-const titleOf = (tile) => tile.title?.text ?? ''
+const titleOf = (tile) => (typeof tile.title === 'string' ? tile.title : tile.title?.text) ?? ''
 
 ;(async () => {
     let mangaId = forcedId
     let chapterId
     let title
     const sections = {}
+    // Cloudflare's cookie only works with the user agent that passed the check
     if (source.getCloudflareBypassRequest) await step('cloudflare bypass user agent', async () => {
-        // Cloudflare's cookie only works with the user agent that passed the check, and the app's bypass screen
-        // always passes it as Paperback-iOS (its own user agent), so requests must keep the app's user agent
+        // 0.6: the app's bypass screen always passes the check as Paperback-iOS (its own user agent), so requests must keep the app's
         const sent = await source.requestManager.interceptor.interceptRequest(createRequestObject({ url: source.getCloudflareBypassRequest().url, method: 'GET' }))
         const used = sent.headers?.['user-agent']
         if (used && used !== 'Paperback-iOS') throw new Error(`requests send ${used}, but the bypass screen passes the check as Paperback-iOS`)
         return used ?? 'the app\'s own (Paperback-iOS)'
+    })
+    if (source.getCloudflareBypassRequestAsync) await step('cloudflare bypass user agent', async () => {
+        // 0.8: the bypass screen uses the bypass request's user agent (Paperback-iOS when it has none), so requests must send the same
+        const bypass = await source.getCloudflareBypassRequestAsync()
+        const sent = await source.requestManager.interceptor.interceptRequest(App.createRequest({ url: bypass.url, method: 'GET' }))
+        const [checked, used] = [bypass.headers?.['user-agent'] ?? 'Paperback-iOS', sent.headers?.['user-agent']]
+        if (checked !== used) throw new Error(`the bypass sends ${checked}, requests send ${used ?? 'no user agent'}`)
+        return checked
     })
     if (source.getHomePageSections) await step('home sections', async () => {
         await source.getHomePageSections((section) => { sections[section.id] = section })
@@ -85,7 +94,7 @@ const titleOf = (tile) => tile.title?.text ?? ''
         if (!all.length || all.some((section) => !section.items?.length)) throw new Error(`empty section: ${summary}`)
         return summary
     })
-    for (const section of Object.values(sections).filter((s) => s.view_more)) {
+    for (const section of Object.values(sections).filter((s) => s.view_more || s.containsMoreItems)) {
         await step(`view more ${section.id}`, async () => {
             const first = await source.getViewMoreItems(section.id, undefined)
             const second = first.metadata ? await source.getViewMoreItems(section.id, first.metadata) : { results: [] }
@@ -95,7 +104,8 @@ const titleOf = (tile) => tile.title?.text ?? ''
         })
     }
     await step('manga details', async () => {
-        const info = await source.getMangaDetails(mangaId)
+        const details = await source.getMangaDetails(mangaId)
+        const info = details.mangaInfo ?? details
         images.push(['details', info.image])
         title = title || info.titles?.[0]
         if (!info.titles?.[0]) throw new Error('no title')
@@ -122,8 +132,9 @@ const titleOf = (tile) => tile.title?.text ?? ''
         if (!results.results.length) throw new Error(`no results for "${query}"`)
         return `"${query}" -> ${results.results.length} results`
     })
-    await step('tags + tag search', async () => {
-        const sections = await source.getTags()
+    const getTags = source.getSearchTags ?? source.getTags
+    if (getTags) await step('tags + tag search', async () => {
+        const sections = await getTags.call(source)
         if (!sections) return 'skipped, the source has no tags' // base class default
         const tags = sections.flatMap((section) => section.tags)
         if (!tags.length) throw new Error('no tags')
@@ -131,7 +142,7 @@ const titleOf = (tile) => tile.title?.text ?? ''
         if (!results.results.length) throw new Error(`no results for tag "${tags[0].label}"`)
         return `${tags.length} tags, "${tags[0].label}" -> ${results.results.length} results`
     })
-    await step('update check (last 7 days)', async () => {
+    if (source.filterUpdatedManga) await step('update check (last 7 days)', async () => {
         const ids = Object.values(sections).flatMap((section) => (section.items ?? []).map(idOf))
         const updated = []
         await source.filterUpdatedManga((update) => updated.push(...update.ids), new Date(Date.now() - 7 * 24 * 3600 * 1000), ids)

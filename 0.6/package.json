@@ -2,7 +2,7 @@
   "name": "paperback-manga-comics",
   "version": "1.0.0",
   "private": true,
-  "repositoryName": "Manga & Comics (1.0)",
+  "repositoryName": "Manga & Comics (0.6)",
   "description": "MangaKatana, MangaHere, MangaHub and ReadComicsOnline",
   "license": "MIT",
   "scripts": {

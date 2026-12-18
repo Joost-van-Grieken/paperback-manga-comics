@@ -1,0 +1,24 @@
+{
+  "name": "paperback-manga-comics-0.8",
+  "version": "1.0.0",
+  "private": true,
+  "repositoryName": "Manga & Comics (0.8)",
+  "description": "MangaKatana, MangaHere, MangaHub and ReadComicsOnline",
+  "license": "MIT",
+  "scripts": {
+    "bundle": "paperback bundle"
+  },
+  "//": "Do not bump cheerio/htmlparser2: htmlparser2 >=10.1 (entities 7) calls atob/Buffer when the bundle loads, Paperback's JS runtime has neither, so every source fails with MethodNotImplementedError. scripts/check-bundles.js guards this.",
+  "dependencies": {
+    "@paperback/toolchain": "0.8.7",
+    "@paperback/types": "0.8.7",
+    "cheerio": "1.1.2",
+    "html-entities": "^2.5.2"
+  },
+  "overrides": {
+    "htmlparser2": "10.0.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}
