@@ -1,18 +1,6 @@
 # Manga & Comics for Paperback
 
-A [Paperback](https://paperback.moe) source repository with four sources:
-
-| Source | Content |
+| Source | link |
 |---|---|
-| MangaKatana | Manga |
-| MangaHere | Manga |
-| MangaHub | Manga |
-| ReadComicsOnline | Western comics |
-
-## Add the repository
-
-[click here](https://joost-van-grieken.github.io/paperback-manga-comics/1.0) and tap **Add to Paperback**.
-
-### ReadComicsOnline and Cloudflare
-
-ReadComicsOnline shows a Cloudflare check to new visitors. In the discover tab, go to ReadComicsOnline, tap the cloud icon (top right). Click done once the CLoudeflare check is finished.
+| Paperback 0.6 | [click here](https://joost-van-grieken.github.io/paperback-manga-comics/1.0) |
+| Paperback 0.8 | [click here]
